@@ -12,47 +12,42 @@ For a quick install-verification run that needs no reference downloads or HPC, s
 
 ## Samplesheet input
 
-You will need to create a samplesheet with information about the samples you would like to analyse before running the pipeline. Use this parameter to specify its location. It has to be a comma-separated file with 3 columns, and a header row as shown in the examples below.
+`--step db_construct` takes an RNA-seq samplesheet via `--input`: a comma-separated file with a
+header row. Only `sample` and `fastq_1` are required.
 
 ```bash
 --input '[path to samplesheet file]'
 ```
 
-### Multiple runs of the same sample
-
-The `sample` identifiers have to be the same when you have re-sequenced the same sample more than once e.g. to increase sequencing depth. The pipeline will concatenate the raw reads before performing any downstream analysis. Below is an example for the same sample sequenced across 3 lanes:
-
 ```csv title="samplesheet.csv"
-sample,fastq_1,fastq_2
-CONTROL_REP1,AEG588A1_S1_L002_R1_001.fastq.gz,AEG588A1_S1_L002_R2_001.fastq.gz
-CONTROL_REP1,AEG588A1_S1_L003_R1_001.fastq.gz,AEG588A1_S1_L003_R2_001.fastq.gz
-CONTROL_REP1,AEG588A1_S1_L004_R1_001.fastq.gz,AEG588A1_S1_L004_R2_001.fastq.gz
+sample,fastq_1,fastq_2,strandedness,rep,condition
+MB231_IFNpos,/data/IFNpos_L001_R1.fastq.gz,/data/IFNpos_L001_R2.fastq.gz,auto,1,IFN_pos
+MB231_IFNpos,/data/IFNpos_L002_R1.fastq.gz,/data/IFNpos_L002_R2.fastq.gz,auto,2,IFN_pos
+D122_lung,/data/D122_lung_R1.fastq.gz,/data/D122_lung_R2.fastq.gz,reverse,,
 ```
 
-### Full samplesheet
+| Column         | Required | Description                                                                                                                                                                                                                                     |
+| -------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sample`       | yes      | Sample name, no spaces. Rows sharing a `sample` are merged into one sample (see below). One cryptic database is built per sample.                                                                                                               |
+| `fastq_1`      | yes      | Read 1 FastQ, gzipped (`.fastq.gz` or `.fq.gz`).                                                                                                                                                                                                |
+| `fastq_2`      | no       | Read 2 FastQ. Leave empty for single-end data.                                                                                                                                                                                                  |
+| `strandedness` | no       | `forward`, `reverse`, `unstranded` or `auto` (default). `auto` is resolved from RSeQC `infer_experiment`; an explicit value is used as given, with a warning if `infer_experiment` disagrees. The call threshold is `--strandedness_threshold`. |
+| `rep`          | no       | Positive integer replicate number. When every row of a sample has one, read groups are named `rg<rep>`; otherwise rows are numbered in FastQ name order. Must be unique within a sample.                                                        |
+| `condition`    | no       | Single-token label such as `IFN_pos`, carried through as metadata. All rows of one sample must share the same condition; a sample that mixes conditions is rejected.                                                                            |
 
-The pipeline will auto-detect whether a sample is single- or paired-end using the information provided in the samplesheet. The samplesheet can have as many columns as you desire, however, there is a strict requirement for the first 3 columns to match those defined in the table below.
+### Several rows for one sample (lanes, technical replicates)
 
-A final samplesheet file consisting of both single- and paired-end data may look something like the one below. This is for 6 samples, where `TREATMENT_REP3` has been sequenced twice.
+Rows that share a `sample` value are not concatenated. Each row is aligned separately with its own
+read group, and the alignments are merged at duplicate marking, so variant calling and transcript
+assembly see one sample with properly separated read groups. A sample with a single row is processed
+unchanged, with output names equal to the sample name.
 
-```csv title="samplesheet.csv"
-sample,fastq_1,fastq_2
-CONTROL_REP1,AEG588A1_S1_L002_R1_001.fastq.gz,AEG588A1_S1_L002_R2_001.fastq.gz
-CONTROL_REP2,AEG588A2_S2_L002_R1_001.fastq.gz,AEG588A2_S2_L002_R2_001.fastq.gz
-CONTROL_REP3,AEG588A3_S3_L002_R1_001.fastq.gz,AEG588A3_S3_L002_R2_001.fastq.gz
-TREATMENT_REP1,AEG588A4_S4_L003_R1_001.fastq.gz,
-TREATMENT_REP2,AEG588A5_S5_L003_R1_001.fastq.gz,
-TREATMENT_REP3,AEG588A6_S6_L003_R1_001.fastq.gz,
-TREATMENT_REP3,AEG588A6_S6_L004_R1_001.fastq.gz,
-```
+Biological replicates or conditions you want to keep apart should use different `sample` names.
 
-| Column    | Description                                                                                                                                                                            |
-| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `sample`  | Custom sample name. This entry will be identical for multiple sequencing libraries/runs from the same sample. Spaces in sample names are automatically converted to underscores (`_`). |
-| `fastq_1` | Full path to FastQ file for Illumina short reads 1. File has to be gzipped and have the extension ".fastq.gz" or ".fq.gz".                                                             |
-| `fastq_2` | Full path to FastQ file for Illumina short reads 2. File has to be gzipped and have the extension ".fastq.gz" or ".fq.gz".                                                             |
+Example samplesheets: [`assets/samplesheet.csv`](../assets/samplesheet.csv) (minimal) and
+[`assets/samplesheet_D122_lung.csv`](../assets/samplesheet_D122_lung.csv) (a real run).
 
-An [example samplesheet](../assets/samplesheet.csv) has been provided with the pipeline.
+The full list of parameters, with types and defaults, is in [parameters.md](parameters.md).
 
 ## Pipeline steps
 
@@ -91,42 +86,101 @@ should pre-stage them and pass the paths. AlphaMissense data is available from
 
 ## MS search (`--step ms_search`)
 
-Runs up to four search engines in parallel against a target-decoy FASTA, then
-rescores PSMs with MS2Rescore and merges them at a configurable peptide-level
-FDR (`--integrate_fdr`, default 1%). Engine selection is a comma-list; each
-engine is gated independently.
+Searches immunopeptidomics spectra against the cryptic database with up to four engines in
+parallel, rescores each engine's PSMs with MS2Rescore and mokapot, then merges the engines into one
+peptide list at a class-separated FDR (`--integrate_fdr`, default 1%).
+
+### MS samplesheet
+
+Passed with `--ms_input`. Only `sample` and `ms_file` are required.
 
 ```csv title="ms_samplesheet.csv"
-sample,ms_file
-D122_liver,/path/to/D122_liver.mzML
+sample,ms_file,condition,fraction,replicate,db
+MB231_IFNpos,/data/IFNpos_pool1.mzML,IFN_pos,1,rep1,results/db_construct/MB231_IFNpos/MB231_IFNpos_cryptic.fasta
+MB231_IFNpos,/data/IFNpos_pool2.mzML,IFN_pos,2,rep1,results/db_construct/MB231_IFNpos/MB231_IFNpos_cryptic.fasta
 ```
 
-| Parameter          | Description                                                                                  |
-| ------------------ | -------------------------------------------------------------------------------------------- |
-| `--ms_input`       | Samplesheet CSV with `sample,ms_file` columns                                                |
-| `--search_fasta`   | Target-decoy FASTA (or a plain FASTA — `PREPARE_FASTA` will generate decoys automatically)   |
-| `--ms_engines`     | Comma-list drawn from `msfragger,comet,sage,peaks` (default: `msfragger`)                    |
-| `--msfragger_jar`  | Required when `msfragger` is in `--ms_engines` (academic license; download the JAR yourself) |
-| `--peaks_psm_csv`  | Required when `peaks` is in `--ms_engines` — PEAKS Studio `db.psms.csv` export               |
-| `--instrument`     | `orbitrap` or `timsTOF` (selects the shipped params templates)                               |
-| `--mod_type`       | One of `mod`, `nomod`, `TMT10`, `TMT16`, `mhcii`, `lowres`                                   |
-| `--peptide_length` | Immunopeptide length or range string like `'8-11'`                                           |
+| Column      | Required | Description                                                                                                                                                                          |
+| ----------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `sample`    | yes      | Sample name, no spaces. All MS files of one sample are searched together and reported as one sample.                                                                                 |
+| `ms_file`   | yes      | `.raw`, `.mzML`, `.mgf`, or a Bruker `.d` directory. `.raw` and `.d` are converted to mzML first.                                                                                    |
+| `condition` | no       | Condition label, used to group runs for FlashLFQ quantification.                                                                                                                     |
+| `fraction`  | no       | 1-based fraction index for pre-fractionated samples. Defaults to 1.                                                                                                                  |
+| `replicate` | no       | Replicate label such as `rep1`.                                                                                                                                                      |
+| `db`        | no       | Cryptic FASTA this sample is searched against, usually the `db_construct` output for the matching RNA-seq sample. All rows of one sample must agree. Falls back to `--search_fasta`. |
 
-Example — all four engines:
+### Main parameters
+
+| Parameter           | Description                                                                                                                                                                |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--ms_input`        | MS samplesheet (above).                                                                                                                                                    |
+| `--search_fasta`    | Cryptic FASTA used for samples without a `db` column. Decoys are generated automatically.                                                                                  |
+| `--db_search_mode`  | `appended` (default): canonical proteome and cryptic DB searched together, FDR separated by class. `cryptic_only`: cryptic DB alone. `separate`: independent searches.     |
+| `--canonical_fasta` | Local canonical proteome. If unset, the UniProt human reference proteome (`--canonical_proteome_url`) is downloaded and cached.                                            |
+| `--ms_engines`      | Comma-separated list from `msfragger,comet,sage,peaks`. Default `msfragger`.                                                                                               |
+| `--instrument`      | `orbitrap` or `timsTOF`; selects the shipped search presets.                                                                                                               |
+| `--mod_type`        | `mod`, `nomod`, `TMT10`, `TMT16`, `mhcii` or `lowres`.                                                                                                                     |
+| `--peptide_length`  | Single length or range, e.g. `'8-12'` for MHC class I.                                                                                                                     |
+| `--msfragger_split` | Split the database into N chunks for MSFragger. Needed for large no-enzyme cryptic databases whose fragment index does not fit in memory; results match an unsplit search. |
+| `--peaks_psm_csv`   | PEAKS Studio `db.psms.csv` export, required when `peaks` is selected.                                                                                                      |
+
+### MSFragger licence
+
+MSFragger is free for academic use but needs a licence key. Store it once as a Nextflow secret; it
+is passed to the task as an environment variable and never written to the work directory:
 
 ```bash
-pixi run nextflow run . -profile pixi,monash \
+nextflow secrets set MSFRAGGER_LICENSE '<your key>'
+```
+
+Alternatively point `--msfragger_jar` at a downloaded MSFragger JAR.
+
+### Example
+
+```bash
+nextflow run sanjaysgk/ipg -profile singularity \
     --step ms_search \
     --ms_input        ms_samplesheet.csv \
-    --search_fasta    results/cryptic.fasta \
-    --ms_engines      msfragger,comet,sage,peaks \
-    --msfragger_jar   /path/to/MSFragger-4.1.jar \
-    --peaks_psm_csv   /path/to/db.psms.csv \
+    --ms_engines      msfragger,comet,sage \
     --instrument      orbitrap \
     --mod_type        mod \
-    --peptide_length  '8-11' \
-    --outdir          results_ms_search
+    --peptide_length  '8-12' \
+    --msfragger_split 8 \
+    --outdir          results_ms
 ```
+
+### How peptides are classified
+
+Every peptide is assigned a class from the proteins it maps to, and FDR is estimated separately for
+each class, so the small cryptic class is not hidden behind the much larger canonical one.
+
+| Class       | Meaning                                                                                                       |
+| ----------- | ------------------------------------------------------------------------------------------------------------- |
+| `canonical` | Maps to at least one canonical protein (accession starts with `sp\|` or `tr\|` by default). Canonical wins.   |
+| `cryptic`   | Maps only to cryptic ORFs built by `db_construct`.                                                            |
+| `other`     | Maps to neither pattern, e.g. contaminants or iRT peptides. Kept and reported unless `--filter_other` is set. |
+
+`integrated_peptides.tsv` also carries `class_detail`, which separates `canonical_only` from
+`overlap` (shared by a canonical and a cryptic protein), and the `#engine` column, so the peptides
+found by two or more engines can be pulled out with a simple filter.
+
+Related parameters:
+
+| Parameter                                    | Description                                                                                                                                                                                           |
+| -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--integrate_fdr`                            | Per-class peptide and PSM FDR applied when the engines are merged. Default `0.01`.                                                                                                                    |
+| `--canonical_protein_prefixes`               | Comma-separated accession prefixes treated as canonical. Default `sp\|,tr\|`.                                                                                                                         |
+| `--canonical_id_regex`, `--cryptic_id_regex` | Regular expressions for databases with other header styles. Override the defaults above.                                                                                                              |
+| `--gene_regex`, `--species_regex`            | How gene and species names are read from FASTA headers. Defaults follow UniProt (`GN=`, `OS=`).                                                                                                       |
+| `--filter_other`                             | Drop `other` peptides before FDR instead of reporting them.                                                                                                                                           |
+| `--remap_peptides`                           | Match every peptide against the full database before classification, instead of trusting the protein list each engine reports. Recommended for split MSFragger searches, which under-report proteins. |
+| `--remap_il_equivalent`                      | With `--remap_peptides`, treat I and L as the same residue, so an I/L-only difference from a canonical protein is not called cryptic. Default `true`.                                                 |
+| `--run_protein_group_fdr`                    | Also run PickedGroupFDR for a protein (ORF) group FDR at `--protein_group_fdr`. `--protein_group_fdr_class cryptic` restricts it to cryptic ORFs.                                                     |
+
+With `--remap_peptides`, cryptic entries are matched one ORF at a time. `squish` joins the ORFs of a
+transcript with a `WWWWW` separator, so a peptide found only across one of those joins does not exist
+in any real ORF. It is reported with `class_detail` `artificial` (class `other`) rather than as
+cryptic. Without remapping, or without the `origins` step, such peptides can still appear as cryptic.
 
 ### Optional immunoinformatics (HLA binding, motifs, quantification)
 

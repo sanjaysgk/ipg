@@ -2,7 +2,7 @@
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "$id": "https://raw.githubusercontent.com/sanjaysgk/ipg/main/nextflow_schema.json",
     "title": "sanjaysgk/ipg pipeline parameters",
-    "description": "Immunopeptidomics Cryptic peptide databse construction from RNAseq",
+    "description": "Immunopeptidogenomics — cryptic peptide database construction from RNA-seq.",
     "type": "object",
     "$defs": {
         "input_output_options": {
@@ -20,7 +20,7 @@
                     "mimetype": "text/csv",
                     "pattern": "^\\S+\\.csv$",
                     "description": "Path to comma-separated file containing information about the samples in the experiment.",
-                    "help_text": "You will need to create a design file with information about the samples in your experiment before running the pipeline. Use this parameter to specify its location. It has to be a comma-separated file with 3 columns, and a header row. See [usage docs](https://github.com/sanjaysgk/ipg/usage#samplesheet-input).",
+                    "help_text": "You will need to create a design file with information about the samples in your experiment before running the pipeline. Use this parameter to specify its location. It has to be a comma-separated file with a header row; only sample and fastq_1 are required. See [usage docs](https://github.com/sanjaysgk/ipg/usage#samplesheet-input).",
                     "fa_icon": "fas fa-file-csv"
                 },
                 "outdir": {
@@ -308,7 +308,7 @@
                     "type": "integer",
                     "default": 1,
                     "minimum": 1,
-                    "description": "Number of MSFragger split-database chunks. 1 = standard single search; >1 = split-database search (for large no-enzyme cryptic DBs that OOM the fragment index), with full-DB e-value recompute so results are statistically identical to an unsplit search. Requires the real MSFragger (--msfragger_jar or --msfragger_license).",
+                    "description": "Number of MSFragger split-database chunks. 1 = standard single search; >1 = split-database search (for large no-enzyme cryptic DBs that OOM the fragment index), with full-DB e-value recompute so results are statistically identical to an unsplit search. Requires the real MSFragger (--msfragger_jar or the MSFRAGGER_LICENSE Nextflow secret).",
                     "fa_icon": "fas fa-puzzle-piece"
                 },
                 "instrument": {
@@ -373,11 +373,6 @@
                     "description": "mokapot INTERNAL score-calibration FDR (not the reported FDR). Raise toward 0.5 for small or low-ID databases; mokapot aborts with 'no target PSMs below eval_fdr' if it is too tight.",
                     "fa_icon": "fas fa-balance-scale-right"
                 },
-                "msfragger_license": {
-                    "type": "string",
-                    "description": "MSFragger academic license key (required when using the bioconda MSFragger wrapper).",
-                    "fa_icon": "fas fa-key"
-                },
                 "skip_ms2rescore": {
                     "type": "boolean",
                     "default": false,
@@ -429,6 +424,18 @@
                     "default": false,
                     "description": "Drop 'other' proteins (contaminants / iRT matching neither the canonical nor cryptic pattern) before FDR. Default false keeps them (annotate-only), so a #CONTAM DB carrying real hits is never silently removed.",
                     "fa_icon": "fas fa-filter"
+                },
+                "remap_peptides": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Remap each accepted peptide to the COMPLETE set of database proteins containing it via exhaustive full-FASTA matching (Aho-Corasick), before the class-separated FDR. Makes the canonical/cryptic/other class engine-independent (fixes MSFragger split-DB protein under-reporting and cross-engine disagreement) and adds a protein_list_remap column. A remap only adds proteins, so it can move a peptide off the cryptic list but never onto it. Cryptic entries are matched per ORF segment, so a peptide that only spans the WWWWW separator squish places between ORFs is labelled class_detail 'artificial' instead of cryptic.",
+                    "fa_icon": "fas fa-project-diagram"
+                },
+                "remap_il_equivalent": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "When remapping peptides, treat isoleucine and leucine as equivalent (collapse I to L in both peptides and protein sequences), so a peptide differing from a canonical protein only by I/L is not called a novel cryptic. Only meaningful with remap_peptides.",
+                    "fa_icon": "fas fa-equals"
                 },
                 "run_protein_group_fdr": {
                     "type": "boolean",

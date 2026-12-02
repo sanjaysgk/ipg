@@ -4,8 +4,8 @@ process INTEGRATE_ENGINES {
 
     conda "${moduleDir}/environment.yml"
     container "${ workflow.containerEngine == 'singularity' && !task.ext.singularity_pull_docker_container ?
-        'https://depot.galaxyproject.org/singularity/mulled-v2-bd0ce31f08f73d42bb0edebd8f5c7dcd9b1eefb0:1a671ad7f1b9f7bae925b3fe7baf49e06e59e70e-0' :
-        'biocontainers/mulled-v2-bd0ce31f08f73d42bb0edebd8f5c7dcd9b1eefb0:1a671ad7f1b9f7bae925b3fe7baf49e06e59e70e-0' }"
+        'https://community-cr-prod.seqera.io/docker/registry/v2/blobs/sha256/de/de128082ffa0c0136384ab262887abd54cb23f05322d95bec1a445b722188765/data' :
+        'community.wave.seqera.io/library/python_pandas_biopython_pyahocorasick:b2599616ca28947f' }"
 
     input:
     tuple val(meta), path(engine_tsvs, stageAs: '?/*')
@@ -30,6 +30,8 @@ process INTEGRATE_ENGINES {
     gene_regex         = params.gene_regex         ?: ''
     species_regex      = params.species_regex      ?: ''
     filter_other       = params.filter_other ? 'true' : 'false'
+    remap_peptides      = params.remap_peptides ? 'true' : 'false'
+    remap_il_equivalent = params.remap_il_equivalent ? 'true' : 'false'
     min_spec_pearson = params.cryptic_min_spec_pearson != null ? params.cryptic_min_spec_pearson : ''
     max_rt_diff      = params.cryptic_max_rt_diff       != null ? params.cryptic_max_rt_diff       : ''
     // Pair staged files with engine names; order is preserved. Coerce to lists first:
