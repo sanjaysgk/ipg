@@ -4,8 +4,8 @@ process INTEGRATE_ENGINES {
 
     conda "${moduleDir}/environment.yml"
     container "${ workflow.containerEngine == 'singularity' && !task.ext.singularity_pull_docker_container ?
-        'https://depot.galaxyproject.org/singularity/mulled-v2-bd0ce31f08f73d42bb0edebd8f5c7dcd9b1eefb0:1a671ad7f1b9f7bae925b3fe7baf49e06e59e70e-0' :
-        'biocontainers/mulled-v2-bd0ce31f08f73d42bb0edebd8f5c7dcd9b1eefb0:1a671ad7f1b9f7bae925b3fe7baf49e06e59e70e-0' }"
+        'https://community-cr-prod.seqera.io/docker/registry/v2/blobs/sha256/de/de128082ffa0c0136384ab262887abd54cb23f05322d95bec1a445b722188765/data' :
+        'community.wave.seqera.io/library/python_pandas_biopython_pyahocorasick:b2599616ca28947f' }"
 
     input:
     tuple val(meta), path(engine_tsvs, stageAs: '?/*')
