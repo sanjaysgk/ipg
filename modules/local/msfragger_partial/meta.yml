@@ -12,7 +12,7 @@ tools:
       description: Ultrafast and comprehensive peptide identification (run standalone via bioconda or a user JAR)
       homepage: https://msfragger.nesvilab.org/
       documentation: https://github.com/Nesvilab/MSFragger/wiki
-      licence: ["MSFragger academic licence (key via --msfragger_license)"]
+      licence: ["MSFragger academic licence (key via the MSFRAGGER_LICENSE Nextflow secret)"]
 input:
   - - meta:
         type: map

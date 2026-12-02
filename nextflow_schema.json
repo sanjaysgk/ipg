@@ -308,7 +308,7 @@
                     "type": "integer",
                     "default": 1,
                     "minimum": 1,
-                    "description": "Number of MSFragger split-database chunks. 1 = standard single search; >1 = split-database search (for large no-enzyme cryptic DBs that OOM the fragment index), with full-DB e-value recompute so results are statistically identical to an unsplit search. Requires the real MSFragger (--msfragger_jar or --msfragger_license).",
+                    "description": "Number of MSFragger split-database chunks. 1 = standard single search; >1 = split-database search (for large no-enzyme cryptic DBs that OOM the fragment index), with full-DB e-value recompute so results are statistically identical to an unsplit search. Requires the real MSFragger (--msfragger_jar or the MSFRAGGER_LICENSE Nextflow secret).",
                     "fa_icon": "fas fa-puzzle-piece"
                 },
                 "instrument": {
@@ -372,11 +372,6 @@
                     "maximum": 1,
                     "description": "mokapot INTERNAL score-calibration FDR (not the reported FDR). Raise toward 0.5 for small or low-ID databases; mokapot aborts with 'no target PSMs below eval_fdr' if it is too tight.",
                     "fa_icon": "fas fa-balance-scale-right"
-                },
-                "msfragger_license": {
-                    "type": "string",
-                    "description": "MSFragger academic license key (required when using the bioconda MSFragger wrapper).",
-                    "fa_icon": "fas fa-key"
                 },
                 "skip_ms2rescore": {
                     "type": "boolean",
