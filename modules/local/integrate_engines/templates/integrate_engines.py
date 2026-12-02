@@ -55,7 +55,7 @@ CRYPTIC_RE = None
 GENE_RE = None
 SPECIES_RE = None
 FILTER_OTHER = False
-# KS-03: remap each accepted peptide to the COMPLETE set of DB proteins containing
+# Remap each accepted peptide to the COMPLETE set of DB proteins containing
 # it (full-FASTA Aho-Corasick), so class no longer depends on which engine reported
 # which proteins (MSFragger split-DB under-reports). Off by default.
 REMAP_PEPTIDES = False
@@ -147,7 +147,7 @@ def union_protein_lists(protein_lists) -> str:
 
 def rederive_protein_fields(df, prot_info) -> None:
     # Recompute every protein-derived column in place from the authoritative protein
-    # set: protein_list_remap when the full-DB remap ran (KS-03), else the cross-
+    # set: protein_list_remap when the full-DB remap ran, else the cross-
     # engine protein_list union. Run after the set is merged so class, class_detail,
     # gene, species and the leftmost description reflect it rather than one engine's
     # row. Reuses the same expressions as the per-PSM pass, so only the protein set
@@ -196,7 +196,7 @@ def build_peptide_remap(fasta: Path, peptides) -> dict:
     '''Map each peptide sequence to the COMPLETE set of DB proteins containing it,
     by exhaustive substring match against the full target-decoy FASTA. This is
     engine-independent: it fixes MSFragger split-DB protein under-reporting and any
-    cross-engine disagreement (KS-03). Decoy (rev_) proteins are indexed too, so a
+    cross-engine disagreement. Decoy (rev_) proteins are indexed too, so a
     decoy peptide inherits the class of the target it shadows (classify_peptide/
     _proteins_of strip rev_). A remap only ADDS proteins and classify is
     canonical-if-ANY, so it can move a peptide off the cryptic list but never onto
@@ -310,7 +310,7 @@ def read_engine_psms(tsv: Path, engine: str, prot_info: dict,
 
     # Classify EVERY PSM (targets + decoys); a decoy inherits its target's class
     # via rev_-stripping so each class gets its own target-decoy competition.
-    # With the full-DB remap (KS-03), class + the class-separated FDR below derive
+    # With the full-DB remap, class + the class-separated FDR below derive
     # from protein_list_remap — the complete, engine-independent protein set — so a
     # peptide is not called cryptic merely because one engine under-reported its
     # canonical assignment. Peptides absent from the map fall back to the engine list.
@@ -438,7 +438,7 @@ def integrate(engine_tsvs: dict[str, Path], fasta: Path,
               min_spec_pearson=None, max_rt_diff=None) -> None:
     prot_info = parse_fasta_prot_info(fasta)
 
-    # KS-03: build the authoritative peptide -> full-DB protein map once (over the
+    # Build the authoritative peptide -> full-DB protein map once (over the
     # whole target-decoy FASTA), from every peptide any engine reported (targets +
     # decoys). Shared by all engines so class + class-separated FDR are engine-
     # independent. Off unless --remap_peptides.
