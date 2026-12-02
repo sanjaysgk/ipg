@@ -206,13 +206,13 @@ def build_peptide_remap(fasta: Path, peptides) -> dict:
     pyahocorasick (C, O(text+matches)) when available; otherwise a correct
     pure-Python fallback that is fine for small/test data but too slow for a full
     proteome (install pyahocorasick).'''
-    pats = {}                                   # il-collapsed key -> original peptide
+    pats: dict = {}                             # il-collapsed key -> original peptides
     for p in peptides:
         if p:
-            pats.setdefault(_il(p), p)
+            pats.setdefault(_il(p), []).append(p)
     if not pats:
         return {}
-    hits: dict = {orig: set() for orig in pats.values()}
+    hits: dict = {orig: set() for origs in pats.values() for orig in origs}
 
     def segments(rec):
         seq = _il(str(rec.seq))
@@ -229,7 +229,8 @@ def build_peptide_remap(fasta: Path, peptides) -> dict:
         for rec in SeqIO.parse(str(fasta), "fasta"):
             for seg in segments(rec):
                 for _end, key in automaton.iter(seg):
-                    hits[pats[key]].add(rec.id)
+                    for orig in pats[key]:
+                        hits[orig].add(rec.id)
     except ImportError:
         print("[integrate_engines] WARNING: pyahocorasick not installed; using the "
               "slow pure-Python remap fallback (fine for tests, not a full proteome).",
@@ -239,7 +240,8 @@ def build_peptide_remap(fasta: Path, peptides) -> dict:
             for seg in segments(rec):
                 for key in keys:
                     if key in seg:
-                        hits[pats[key]].add(rec.id)
+                        for orig in pats[key]:
+                            hits[orig].add(rec.id)
     return {pep: ";".join(sorted(prots)) for pep, prots in hits.items()}
 
 
