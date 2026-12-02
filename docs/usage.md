@@ -6,7 +6,12 @@
 
 ## Introduction
 
-<!-- TODO nf-core: Add documentation about anything specific to running your pipeline. For general topics, please point to (and add to) the main nf-core website. -->
+The pipeline has three steps, chosen with `--step`, that are normally run one after another: build a
+sample-specific cryptic peptide database from RNA-seq (`db_construct`), search immunopeptidomics
+spectra against it (`ms_search`), and optionally run the two-phase `db_compare` and `origins`
+analysis on search results (`post_ms`). Each step has its own samplesheet. This page describes the
+inputs and the main options of each step; every parameter is listed in [parameters.md](parameters.md)
+and the files each step writes are described in [output.md](output.md).
 
 For a quick install-verification run that needs no reference downloads or HPC, see [docs/testing.md](testing.md) — three commands, ~15 minutes.
 
@@ -58,6 +63,39 @@ The pipeline supports three entry points via `--step`:
 | `db_construct` (default) | Full pipeline from paired-end FASTQ to cryptic peptide FASTA database                               |
 | `ms_search`              | Open-source MS database search (MSFragger/Comet/Sage/PEAKS) + mokapot + MS2Rescore + integration    |
 | `post_ms`                | Post-MS search analysis only: two-phase `db_compare` + `origins` on PEAKS/search engine PSM results |
+
+## Reference genome (`--step db_construct`)
+
+`db_construct` needs a genome, a gene annotation and the GATK known-sites resources. There are two
+ways to supply them.
+
+**`--genome GRCh38`** resolves everything from public sources: the GENCODE v44 primary assembly and
+annotation, the matching RSeQC gene model, and the Broad hg38 resource bundle (dbSNP 138, known
+indels, Mills and 1000G indels, and the ExAC common-variant germline resource). The STAR index,
+`.fai` and `.dict` are built on the first run. Building the STAR index takes about 32 GB of memory
+and 30 to 60 minutes; add `--save_reference` to keep the built files under `<outdir>/reference/` and
+pass them back on later runs.
+
+**Explicit paths** override any value that `--genome` would resolve, and are the way to run offline
+or with another genome build:
+
+| Parameter                                        | Description                                                                                           |
+| ------------------------------------------------ | ----------------------------------------------------------------------------------------------------- |
+| `--fasta`                                        | Genome FASTA, plain or gzipped.                                                                       |
+| `--fasta_fai`, `--fasta_dict`                    | samtools index and GATK sequence dictionary. Built if not given.                                      |
+| `--gtf`                                          | Gene annotation GTF, plain or gzipped. Its contig names must match the FASTA.                         |
+| `--star_index`                                   | STAR index directory built from the same FASTA and GTF. Built if not given.                           |
+| `--rseqc_bed`                                    | Gene model BED for RSeQC `infer_experiment`, used to resolve `strandedness: auto`.                    |
+| `--dbsnp`, `--known_indels`, `--mills`           | Known-sites VCFs for base quality score recalibration, each with its index (`--dbsnp_tbi` and so on). |
+| `--germline_resource`, `--germline_resource_tbi` | Population allele-frequency VCF used by Mutect2 to separate germline from somatic variants.           |
+| `--save_reference`                               | Publish built or downloaded reference files to `<outdir>/reference/`.                                 |
+
+All reference files must use the same contig naming (`chr1` or `1`); a mismatch between the STAR
+index and the FASTA is the most common cause of a failure at the first GATK step.
+
+Variants are always called with Mutect2 in tumour-only mode. `--include_variant_peptides` (default
+`true`) adds peptides that carry the called variants to the cryptic database; set it to `false` to
+build the database from the reference sequence of the assembled transcripts only.
 
 ## Variant annotation (optional)
 
@@ -182,6 +220,53 @@ transcript with a `WWWWW` separator, so a peptide found only across one of those
 in any real ORF. It is reported with `class_detail` `artificial` (class `other`) rather than as
 cryptic. Without remapping, or without the `origins` step, such peptides can still appear as cryptic.
 
+### Rescoring and FDR
+
+Each engine's PSMs are rescored with MS2Rescore (MS2PIP fragment-intensity and DeepLC retention-time
+features) before the engines are merged. The reported FDR is always `--integrate_fdr`; the mokapot
+thresholds below only control how the rescoring model is trained.
+
+| Parameter                                   | Description                                                                                                                                                                                        |
+| ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--ms2rescore_engine`                       | `mokapot` (default) or `percolator`.                                                                                                                                                               |
+| `--mokapot_train_fdr`, `--mokapot_test_fdr` | Internal training and calibration thresholds, default `0.1`. Raise towards `0.5` for a small database or a run with few identifications, where mokapot stops with `no target PSMs below eval_fdr`. |
+| `--ms2rescore_write_report`                 | Write the MS2Rescore HTML QC report. Off by default because the report fails when retention-time predictions are sparse.                                                                           |
+| `--skip_ms2rescore`                         | Merge the engines on their own scores, without rescoring.                                                                                                                                          |
+| `--skip_integrate_engines`                  | Stop after the per-engine results. Implied by `--skip_ms2rescore`.                                                                                                                                 |
+| `--msfragger_mem`                           | MSFragger Java heap in GB, default `8`. Raise it, or use `--msfragger_split`, for large databases.                                                                                                 |
+| `--peaks_min_match_fraction`                | Minimum fraction of PEAKS rows that must be matched back to a scan number, default `0.98`. The run stops below it.                                                                                 |
+
+### Confidence and origin of cryptic peptides
+
+These optional steps add evidence columns to the integrated peptide table. None of them removes a
+peptide.
+
+| Parameter                                             | Description                                                                                                                                                                                                 |
+| ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--cryptic_min_spec_pearson`, `--cryptic_max_rt_diff` | Thresholds on the MS2PIP spectral correlation and the DeepLC retention-time error. A cryptic peptide meeting them gets `spectral_status` `pass`. Unset, the two values are reported without a pass or fail. |
+| `--run_pepquery`                                      | Validate each cryptic peptide at the spectrum level with PepQuery2 and add `pepquery_status`.                                                                                                               |
+| `--run_annotate_origin`                               | Trace each cryptic peptide back to its ORF, transcript, gene, locus and gffcompare class code. Needs the three files below.                                                                                 |
+| `--origin_orf_fasta`                                  | The 3-frame translation written by `db_construct` (`*_3translate.fasta`).                                                                                                                                   |
+| `--origin_gtf`, `--origin_tmap`                       | gffcompare `.combined.gtf` and `.tmap` from `db_construct`.                                                                                                                                                 |
+| `--annotate_with_ensembl`                             | Also call the region (5'UTR, CDS, 3'UTR, intron), reading frame and biotype with `origins`, which queries Ensembl. Default `true`; set `false` for a run with no network access.                            |
+| `--origin_transcriptome`, `--origin_tracking`         | Transcriptome FASTA and gffcompare `.tracking` for the Ensembl pass.                                                                                                                                        |
+| `--run_cryptic_report`                                | Write an HTML report per sample: class breakdown, agreement between engines, PepQuery and spectral confidence, novelty class and origin.                                                                    |
+
+### De novo sequencing (optional)
+
+`--run_denovo` runs InstaNovo on the same spectra, alongside the database search. Each predicted
+peptide is then looked up in the cryptic and canonical databases and labelled `canonical`, `cryptic`
+or `novel` (in neither). De novo results are written to their own table and are not merged into the
+database-search peptide list.
+
+| Parameter              | Description                                                               |
+| ---------------------- | ------------------------------------------------------------------------- |
+| `--denovo_engines`     | De novo engines to run. Only `instanovo` is available.                    |
+| `--denovo_min_logprob` | Drop predictions with a log-probability below this value. Default `-0.5`. |
+| `--denovo_min_length`  | Drop predicted peptides shorter than this. Default `7`.                   |
+
+De novo predictions are filtered on this score only; there is no FDR estimate for them yet.
+
 ### Optional immunoinformatics (HLA binding, motifs, quantification)
 
 Any subset of five downstream tools can be appended to `ms_search` by flipping
@@ -242,10 +327,10 @@ pixi run nextflow run . -profile pixi,monash \
 The typical command for running the pipeline is as follows:
 
 ```bash
-nextflow run sanjaysgk/ipg --input ./samplesheet.csv --outdir ./results --genome GRCh37 -profile docker
+nextflow run sanjaysgk/ipg --input ./samplesheet.csv --outdir ./results --genome GRCh38 -profile singularity
 ```
 
-This will launch the pipeline with the `docker` configuration profile. See below for more information about profiles.
+This will launch the pipeline with the `singularity` configuration profile. See below for more information about profiles.
 
 Note that the pipeline will create the following files in your working directory:
 
