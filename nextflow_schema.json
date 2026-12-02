@@ -433,7 +433,7 @@
                 "remap_peptides": {
                     "type": "boolean",
                     "default": false,
-                    "description": "Remap each accepted peptide to the COMPLETE set of database proteins containing it via exhaustive full-FASTA matching (Aho-Corasick), before the class-separated FDR. Makes the canonical/cryptic/other class engine-independent (fixes MSFragger split-DB protein under-reporting and cross-engine disagreement) and adds a protein_list_remap column. A remap only adds proteins, so it can move a peptide off the cryptic list but never onto it.",
+                    "description": "Remap each accepted peptide to the COMPLETE set of database proteins containing it via exhaustive full-FASTA matching (Aho-Corasick), before the class-separated FDR. Makes the canonical/cryptic/other class engine-independent (fixes MSFragger split-DB protein under-reporting and cross-engine disagreement) and adds a protein_list_remap column. A remap only adds proteins, so it can move a peptide off the cryptic list but never onto it. Cryptic entries are matched per ORF segment, so a peptide that only spans the WWWWW separator squish places between ORFs is labelled class_detail 'artificial' instead of cryptic.",
                     "fa_icon": "fas fa-project-diagram"
                 },
                 "remap_il_equivalent": {

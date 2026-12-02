@@ -52,7 +52,9 @@ output:
             each engine's own protein list. class/class_detail are derived from
             the union (canonical wins if any engine maps a canonical protein), or
             from protein_list_remap (the complete full-DB set) when --remap_peptides
-            is set.
+            is set. A remapped peptide found only across a squish ORF separator
+            (WWWWW) gets an empty protein_list_remap, class 'other' and
+            class_detail 'artificial'.
   - chimeric:
       - meta:
           type: map

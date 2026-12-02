@@ -60,6 +60,9 @@ FILTER_OTHER = False
 # which proteins (MSFragger split-DB under-reports). Off by default.
 REMAP_PEPTIDES = False
 REMAP_IL_EQUIVALENT = True
+# squish joins the ORFs of one cryptic DB entry with this separator, so a peptide
+# that occurs only across a junction is an artefact of the DB, not a real ORF.
+ORF_SEPARATOR = "WWWWW"
 
 
 def compile_regex(pattern: str, param: str):
@@ -113,8 +116,12 @@ def classify_peptide_detail(protein_list: str) -> str:
       overlap         maps to a canonical AND a non-canonical protein
       cryptic         maps only to cryptic proteins (a true cryptic discovery)
       other           maps only to unrecognised proteins (contaminant / iRT)
+      artificial      remap found it only across an ORF separator junction
     Mirrors classify_peptide (rev_-stripped) so it never disagrees on class.'''
-    classes = {classify_protein(p) for p in _proteins_of(protein_list)}
+    proteins = _proteins_of(protein_list)
+    if REMAP_PEPTIDES and not proteins:
+        return "artificial"
+    classes = {classify_protein(p) for p in proteins}
     if "canonical" in classes:
         return "overlap" if len(classes) > 1 else "canonical_only"
     if "cryptic" in classes:
@@ -193,9 +200,12 @@ def build_peptide_remap(fasta: Path, peptides) -> dict:
     decoy peptide inherits the class of the target it shadows (classify_peptide/
     _proteins_of strip rev_). A remap only ADDS proteins and classify is
     canonical-if-ANY, so it can move a peptide off the cryptic list but never onto
-    it — strictly reducing false cryptics. Uses pyahocorasick (C, O(text+matches))
-    when available; otherwise a correct pure-Python fallback that is fine for small/
-    test data but too slow for a full proteome (install pyahocorasick).'''
+    it — strictly reducing false cryptics. Cryptic entries are matched per ORF
+    segment (split on ORF_SEPARATOR), so a peptide found only across a squish
+    junction maps to no protein and is returned with an empty list. Uses
+    pyahocorasick (C, O(text+matches)) when available; otherwise a correct
+    pure-Python fallback that is fine for small/test data but too slow for a full
+    proteome (install pyahocorasick).'''
     pats = {}                                   # il-collapsed key -> original peptide
     for p in peptides:
         if p:
@@ -203,6 +213,13 @@ def build_peptide_remap(fasta: Path, peptides) -> dict:
     if not pats:
         return {}
     hits: dict = {orig: set() for orig in pats.values()}
+
+    def segments(rec):
+        seq = _il(str(rec.seq))
+        if classify_protein(_proteins_of(rec.id)[0]) == "cryptic":
+            return seq.split(ORF_SEPARATOR)
+        return [seq]
+
     try:
         import ahocorasick
         automaton = ahocorasick.Automaton()
@@ -210,20 +227,20 @@ def build_peptide_remap(fasta: Path, peptides) -> dict:
             automaton.add_word(key, key)
         automaton.make_automaton()
         for rec in SeqIO.parse(str(fasta), "fasta"):
-            seq = _il(str(rec.seq))
-            for _end, key in automaton.iter(seq):
-                hits[pats[key]].add(rec.id)
+            for seg in segments(rec):
+                for _end, key in automaton.iter(seg):
+                    hits[pats[key]].add(rec.id)
     except ImportError:
         print("[integrate_engines] WARNING: pyahocorasick not installed; using the "
               "slow pure-Python remap fallback (fine for tests, not a full proteome).",
               file=sys.stderr)
         keys = list(pats)
         for rec in SeqIO.parse(str(fasta), "fasta"):
-            seq = _il(str(rec.seq))
-            for key in keys:
-                if key in seq:
-                    hits[pats[key]].add(rec.id)
-    return {pep: ";".join(sorted(prots)) for pep, prots in hits.items() if prots}
+            for seg in segments(rec):
+                for key in keys:
+                    if key in seg:
+                        hits[pats[key]].add(rec.id)
+    return {pep: ";".join(sorted(prots)) for pep, prots in hits.items()}
 
 
 def _tdc_q(score, is_decoy):
@@ -297,7 +314,8 @@ def read_engine_psms(tsv: Path, engine: str, prot_info: dict,
     # canonical assignment. Peptides absent from the map fall back to the engine list.
     if remap is not None:
         df["protein_list_remap"] = [
-            remap.get(pep) or pl for pep, pl in zip(df["peptide"], df["protein_list"])
+            remap[pep] if pep in remap else pl
+            for pep, pl in zip(df["peptide"], df["protein_list"])
         ]
         _class_src = "protein_list_remap"
     else:
@@ -432,7 +450,9 @@ def integrate(engine_tsvs: dict[str, Path], fasta: Path,
                 continue
             peptides_seen.update(pepform2seq(x) for x in col.dropna())
         remap = build_peptide_remap(fasta, peptides_seen)
-        print(f"[integrate_engines] full-DB remap: {len(remap)} peptides mapped "
+        n_junction = sum(1 for v in remap.values() if not v)
+        print(f"[integrate_engines] full-DB remap: {len(remap) - n_junction} peptides "
+              f"mapped, {n_junction} only across an ORF separator "
               f"(il_equivalent={REMAP_IL_EQUIVALENT})", file=sys.stderr)
 
     psms_all = pd.DataFrame(columns=OUT_COLUMNS)
